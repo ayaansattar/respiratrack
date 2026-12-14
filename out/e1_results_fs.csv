@@ -1,0 +1,5 @@
+test,n,acc_A4only,acc_with_FluSense,recall_cough,recall_throat_clear,recall_speech,recall_background
+"A4 test, clean (E1)",477,0.927,0.893,0.92 -> 0.87,0.87 -> 0.84,0.99 -> 0.97,
+"A4 test, shifted + noisy",954,0.835,0.818,0.82 -> 0.81,0.74 -> 0.70,0.95 -> 0.95,
+ESC-50 background,620,0.9,0.858,,,,0.90 -> 0.86
+FluSense test windows,803,0.522,0.71,0.49 -> 0.81,0.00 -> 0.00,0.42 -> 0.60,0.64 -> 0.60

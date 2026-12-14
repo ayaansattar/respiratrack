@@ -1,0 +1,9 @@
+model,val_macro_f1,val_tc_f1,secs
+HGB lr=0.1 depth=8,0.7429,0.7966,9
+HGB lr=0.05 depth=8,0.7386,0.794,9
+SVM C=30 gamma=0.003,0.7377,0.783,33
+HGB lr=0.05 depth=None,0.7365,0.7939,9
+SVM C=10 gamma=0.003,0.7361,0.7894,43
+HGB lr=0.1 depth=None,0.7349,0.7907,7
+RF 400 max_features=0.3,0.7175,0.7726,27
+RF 400 max_features=sqrt,0.7095,0.7496,12

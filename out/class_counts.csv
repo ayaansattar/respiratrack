@@ -1,0 +1,7 @@
+split,background,cough,speech,throat_clear,source
+fit,1394.0,1736,569,57,FluSense
+test,246.0,437,111,9,FluSense
+val,295.0,365,138,8,FluSense
+fit,,267,267,267,A4
+test,,159,159,159,A4
+val,,93,93,93,A4

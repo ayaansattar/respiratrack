@@ -1,0 +1,4 @@
+mode,precision,recall,f1,cough_f1,throat_clear_f1,duplicates,false_alarms,fa_per_min,count_mae,onset_err_s,episode_recall,episode_precision
+E2,0.267,0.889,0.411,0.468,0.33,29,456,11.4,11.575,0.015,0.938,0.214
+E3,0.54,0.678,0.601,0.664,0.506,23,92,2.3,2.975,0.013,0.375,0.261
+E4,0.654,0.693,0.673,0.705,0.616,0,73,1.825,2.5,0.012,0.625,0.455

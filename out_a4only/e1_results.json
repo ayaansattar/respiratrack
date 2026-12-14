@@ -1,0 +1,31 @@
+{
+  "best": {
+    "features": "a4",
+    "model": "HGB lr=0.1",
+    "val_macro_f1": 0.8981482454502789,
+    "val_acc": 0.8998330550918197,
+    "val_cough_f1": 0.851985559566787
+  },
+  "test": {
+    "A4 test, clean (E1)": {
+      "n": 477,
+      "accuracy": 0.9266,
+      "macro_f1": 0.7037
+    },
+    "A4 test, shifted + noisy": {
+      "n": 954,
+      "accuracy": 0.8354,
+      "macro_f1": 0.6413
+    },
+    "ESC-50 fold 5 background": {
+      "n": 620,
+      "accuracy": 0.9,
+      "macro_f1": 0.2368
+    },
+    "All test": {
+      "n": 2051,
+      "accuracy": 0.8762,
+      "macro_f1": 0.8735
+    }
+  }
+}

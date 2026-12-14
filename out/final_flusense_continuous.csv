@@ -1,0 +1,5 @@
+model,mode,cough_bouts,bout_recall,cough_precision,false_coughs_per_min
+A4 only,E2,172,0.843,0.566,13.0
+A4 only,E4,172,0.523,0.741,3.56
+A4 + FluSense,E2,172,0.907,0.527,15.28
+A4 + FluSense,E4,172,0.733,0.78,4.46

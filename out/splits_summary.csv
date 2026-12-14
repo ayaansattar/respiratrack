@@ -1,0 +1,6 @@
+dataset,unit,fit,val,test
+A4,recording sessions,89,31,53
+A4,1 s clips,801,279,477
+FluSense,clips,539,116,115
+FluSense,1 s windows,3756,806,803
+ESC-50,1 s windows,5880,1960,1960

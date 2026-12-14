@@ -1,0 +1,6 @@
+6.79	7.08	cough
+11.01	11.41	throat_clear
+19.27	19.48	cough
+22.73	22.88	throat_clear
+28.02	28.36	cough
+40.31	40.52	throat_clear

@@ -1,0 +1,18 @@
+{
+  "E3": {
+    "gate_db": 20,
+    "thr": 0.85
+  },
+  "E4": {
+    "gate_db": 20,
+    "thr": 0.7,
+    "smooth": 5,
+    "dip_db": 12,
+    "min_sep": 0.4,
+    "thr2": 0.5,
+    "merge_s": 0.4
+  },
+  "E2": {},
+  "episode_gap_s": 2.0,
+  "onset_tolerance_s": 0.5
+}

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+cache/
+data/a4/
+data/flusense16k/
+data/ESC-50/
+data/our_recordings/*.wav
+data/our_recordings/*.m4a
+results_our_recordings/
+.ipynb_checkpoints/
