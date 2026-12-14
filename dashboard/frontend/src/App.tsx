@@ -5,20 +5,21 @@ import {
 } from 'lucide-react'
 import { CLASSES, SAMPLES, eventKey, formatTime, percent, type Mode, type Phase, type Recording } from './session'
 import { Timeline } from './Timeline'
-import { useMonitor } from './useMonitor'
+import { hasSession, useMonitor } from './useMonitor'
 
 const STATUS: Record<Phase, string> = {
   idle: 'Ready',
   starting: 'Connecting',
   active: 'Monitoring',
+  pausing: 'Pausing replay',
+  paused: 'Replay paused',
+  resuming: 'Resuming replay',
   finishing: 'Confirming events',
   stopping: 'Stopping',
   stopped: 'Stopped',
   completed: 'Replay complete',
   error: 'Attention needed',
 }
-const ACTIVE_PHASES: Phase[] = ['starting', 'active', 'finishing', 'stopping']
-
 function Clock({ phase, time, read, duration = 0, progress = false }: {
   phase: Phase; time: number; read: () => number; duration?: number; progress?: boolean
 }) {
@@ -28,7 +29,9 @@ function Clock({ phase, time, read, duration = 0, progress = false }: {
     const timer = window.setInterval(() => setLiveTime(read()), 100)
     return () => window.clearInterval(timer)
   }, [phase, read])
-  const elapsed = phase === 'active' ? Math.max(liveTime, time) : (phase === 'finishing' ? duration : time)
+  const elapsed = phase === 'active' || phase === 'pausing'
+    ? Math.max(liveTime, time)
+    : (phase === 'finishing' ? duration : time)
   if (progress) {
     return (
       <div className="playback">
@@ -59,9 +62,11 @@ export default function App() {
   const [mode, setMode] = useState<Mode>('live')
   const [selected, setSelected] = useState<Recording>('clusters')
   const monitor = useMonitor()
-  const { session, phase, duration, settings } = monitor
-  const active = ACTIVE_PHASES.includes(phase)
+  const { session, phase, duration, pausedAt, settings } = monitor
+  const active = hasSession(phase)
+  const canResume = phase === 'paused' || phase === 'resuming'
   const isLive = mode === 'live'
+  const clockTime = canResume || phase === 'pausing' ? Math.max(session.time, pausedAt) : session.time
   const shownStatus = !isLive && phase === 'active' ? 'Playing recording' : STATUS[phase]
 
   function selectMode(next: Mode) {
@@ -91,7 +96,7 @@ export default function App() {
               <i />{shownStatus}
             </span>
             <span className="header-rule" />
-            <Clock key={session.id ?? 'idle'} phase={phase} time={session.time} read={monitor.readElapsed} duration={duration} />
+            <Clock key={session.id ?? 'idle'} phase={phase} time={clockTime} read={monitor.readElapsed} duration={duration} />
           </div>
         </div>
       </header>
@@ -134,17 +139,20 @@ export default function App() {
               disabled={phase === 'idle'} title="Clear results and end the current session">
               <RotateCcw size={16} /> Reset
             </button>
-            {active ? (
-              <button className="button stop-button" type="button" disabled={phase === 'stopping'} onClick={monitor.stop}>
+            {active && !canResume ? (
+              <button className="button stop-button" type="button"
+                disabled={phase === 'stopping' || phase === 'pausing' || phase === 'finishing'}
+                onClick={!isLive && phase === 'active' ? monitor.pauseReplay : monitor.stop}>
                 <Square size={15} fill="currentColor" /> Stop {isLive ? 'monitoring' : 'replay'}
               </button>
             ) : (
-              <button className="button start-button" type="button" onClick={() => void monitor.start(mode, selected)}>
-                <Play size={15} fill="currentColor" />{isLive ? 'Start monitoring' : (session.time > 0 ? 'Restart replay' : 'Play recording')}
+              <button className="button start-button" type="button" disabled={phase === 'resuming'}
+                onClick={canResume ? monitor.resumeReplay : () => void monitor.start(mode, selected)}>
+                <Play size={15} fill="currentColor" />{canResume ? 'Resume replay' : isLive ? 'Start monitoring' : 'Play recording'}
               </button>
             )}
           </div>
-          {!isLive && <Clock key={session.id ?? 'idle'} phase={phase} time={session.time} read={monitor.readElapsed} duration={duration} progress />}
+          {!isLive && <Clock key={session.id ?? 'idle'} phase={phase} time={clockTime} read={monitor.readElapsed} duration={duration} progress />}
         </div>
 
         {monitor.error && <div className="error-banner" role="alert"><CircleAlert size={18} />{monitor.error}</div>}

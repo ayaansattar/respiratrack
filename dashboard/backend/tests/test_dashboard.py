@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import sleep
 
 import numpy as np
 import pytest
@@ -145,9 +146,30 @@ def test_stop_reset_and_reconnect(client):
         assert start(socket) not in (original, reset["session_id"])
 
 
+def test_paused_replay_keeps_session_and_ignores_active_idle_timeout(client, monkeypatch):
+    monkeypatch.setattr(main, "IDLE_TIMEOUT", 0.25)
+    with client.websocket_connect(WS) as socket:
+        session_id = start(socket, "replay")
+        socket.send_bytes(SILENCE)
+        assert socket.receive_json()["time_s"] == 0.1
+        socket.send_json({"type": "pause"})
+        assert socket.receive_json() == {"type": "paused", "session_id": session_id}
+        socket.send_bytes(SILENCE)
+        assert socket.receive_json()["time_s"] == 0.2
+        sleep(0.35)
+        socket.send_json({"type": "resume"})
+        assert socket.receive_json() == {"type": "resumed", "session_id": session_id}
+        socket.send_bytes(SILENCE)
+        update = socket.receive_json()
+        assert (update["session_id"], update["sequence"], update["time_s"]) == (session_id, 3, 0.3)
+    assert client.app.state.sessions == 0
+
+
 @pytest.mark.parametrize("payload, before_start", [
     ({"type": "start", "mode": "live"}, False),
     ({"type": "finish"}, False),
+    ({"type": "pause"}, False),
+    ({"type": "resume"}, False),
     ({"type": "start", "mode": "other"}, True),
     ({"type": "start", "mode": "live", "extra": True}, True),
     ("bad JSON", True),

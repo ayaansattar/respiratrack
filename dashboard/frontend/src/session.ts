@@ -7,7 +7,7 @@ export const CLASSES = [
 
 export type Label = typeof CLASSES[number]['id']
 export type Mode = 'live' | 'replay'
-export type Phase = 'idle' | 'starting' | 'active' | 'finishing' | 'stopping' | 'stopped' | 'completed' | 'error'
+export type Phase = 'idle' | 'starting' | 'active' | 'pausing' | 'paused' | 'resuming' | 'finishing' | 'stopping' | 'stopped' | 'completed' | 'error'
 export type Counts = Record<'cough' | 'throat_clear' | 'episodes', number>
 export type Probabilities = Record<Label, number>
 export type RespiratoryEvent = {
@@ -22,7 +22,7 @@ export type Update = Result & { type: 'update'; session_id: string; sequence: nu
 export type Completed = Result & { type: 'completed'; session_id: string; padding_s: number }
 export type Response =
   | { type: 'ready'; protocol: number; sample_rate: number; chunk_samples: number; encoding: string; episode_gap_s: number }
-  | { type: 'started' | 'stopped'; session_id: string }
+  | { type: 'started' | 'stopped' | 'paused' | 'resumed'; session_id: string }
   | { type: 'error'; code: string; message: string }
   | Update | Completed
 

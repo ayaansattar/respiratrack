@@ -34,7 +34,8 @@
 .status i, .bar-label i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #8293ac; }
 .status.active, .status.completed { color: #9de7dc; }
 .status.active i, .status.completed i { background: #6ad6c7; }
-.status.starting i, .status.finishing i, .status.stopping i { background: #e4b872; }
+.status.starting i, .status.finishing i, .status.stopping i,
+.status.pausing i, .status.paused i, .status.resuming i { background: #e4b872; }
 .status.error { color: #ffb5ad; }
 .status.error i { background: #ff968c; }
 .header-rule { width: 1px; height: 22px; background: var(--color-line); }

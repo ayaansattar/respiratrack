@@ -65,6 +65,20 @@ test('real bundled replay plays audio, shows confirmed historical events, comple
   })).toBeGreaterThan(0.001)
   await expect(counters(page)[0]).toHaveText('1', { timeout: 31_000 })
   await expect(page.getByRole('cell', { name: '00:24.60' })).toBeVisible()
+  await page.getByRole('button', { name: 'Stop replay' }).click()
+  const resume = page.getByRole('button', { name: 'Resume replay' })
+  await expect(resume).toBeEnabled()
+  const progress = page.getByRole('progressbar')
+  const pausedAt = Number(await progress.getAttribute('value'))
+  expect(pausedAt).toBeGreaterThan(25)
+  // Verify that the audio clock stays frozen across multiple progress refreshes.
+  await page.waitForTimeout(700)
+  await expect(progress).toHaveAttribute('value', String(pausedAt))
+  await verifyCounts(page, [1, 1, 0])
+  await page.getByRole('button', { name: 'Resume replay' }).click()
+  await expect(page.getByText('Playing recording')).toBeVisible()
+  await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(pausedAt + 0.5)
+  await expect(page.getByRole('cell', { name: '00:24.60' })).toBeVisible()
   await expect(counters(page)[2]).toHaveText('1', { timeout: 35_000 })
   await verifyCounts(page, [5, 1, 1])
   await expect(page.getByRole('cell', { name: '00:47.34' })).toBeVisible()
@@ -79,7 +93,7 @@ test('real bundled replay plays audio, shows confirmed historical events, comple
   }
   await expect(page.getByText('Replay complete', { exact: true })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '60')
-  await expect(page.getByRole('button', { name: 'Restart replay' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Play recording' })).toBeEnabled()
   expect(errors).toEqual([])
   await page.getByRole('button', { name: 'Reset' }).click()
   await verifyCounts(page, [0, 0, 0])
@@ -87,7 +101,7 @@ test('real bundled replay plays audio, shows confirmed historical events, comple
   await expect(page.getByText('No confirmed events yet')).toBeVisible()
 })
 
-test('can stop and restart replay, switch modes and handle microphone permission denial', async ({ page }, testInfo) => {
+test('can pause and resume replay, switch modes and handle microphone permission denial', async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       throw new DOMException('Microphone permission denied for this test.', 'NotAllowedError')
@@ -98,10 +112,10 @@ test('can stop and restart replay, switch modes and handle microphone permission
   await page.getByRole('button', { name: 'Play recording' }).click()
   await expect(page.getByTestId('probability-cough')).toHaveText(/^\d+%$/)
   await page.getByRole('button', { name: 'Stop replay' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible()
+  await expect(page.getByText('Replay paused')).toBeVisible()
   const progress = await page.getByRole('progressbar').getAttribute('value')
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', progress!)
-  await page.getByRole('button', { name: 'Restart replay' }).click()
+  await page.getByRole('button', { name: 'Resume replay' }).click()
   await expect(page.getByText('Playing recording')).toBeVisible()
   await page.getByRole('button', { name: 'Live microphone' }).click()
   await verifyCounts(page, [0, 0, 0])
@@ -157,5 +171,8 @@ test('local WAV selection validates input and supports replay', async ({ page, b
   await expect(page.getByText('Playing recording')).toBeVisible()
   await expect(page.getByTestId('probability-background')).toHaveText(/^\d+%$/)
   await page.getByRole('button', { name: 'Stop replay' }).click()
-  await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
+  await expect(page.getByText('Replay paused')).toBeVisible()
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '0')
+  await expect(page.getByRole('button', { name: 'Play recording' })).toBeEnabled()
 })

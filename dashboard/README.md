@@ -40,7 +40,7 @@ For frontend development, keep FastAPI running and run `npm --prefix dashboard/f
 ## Use the dashboard
 
 - **Live microphone.** Click **Start monitoring** and select **Allow** when the browser asks for microphone access. The status changes to **Monitoring** when capture begins. **Stop monitoring** releases the microphone immediately and keeps confirmed results on screen. Starting again opens a fresh session.
-- **Replay.** Switch to **Audio replay**, select **Cough clusters**, **Mixed speech** or **Noisy recording**, then click **Play recording**. **Open WAV** also accepts mono or stereo 16-bit or 24-bit PCM WAVs up to 32 MiB and five minutes. **Restart replay** starts from the beginning. At the end, **Confirming events** means the server is checking the last portion of the recording.
+- **Replay.** Switch to **Audio replay**, select **Cough clusters**, **Mixed speech** or **Noisy recording**, then click **Play recording**. **Open WAV** also accepts mono or stereo 16-bit or 24-bit PCM WAVs up to 32 MiB and five minutes. **Stop replay** pauses playback. **Resume replay** continues from that position with the same counts and detector state. At the end, **Confirming events** means the server is checking the last portion of the recording.
 - **Reset.** Reset ends any active capture or playback and clears the counters, elapsed time, chart, probabilities, and event log. Switching modes or selecting a different recording also clears the session.
 
 For a roughly 45-second demo, start monitoring, leave three seconds of quiet, say a short sentence, cough twice within two seconds, then clear your throat. Allow time for confirmation, then show the counters and historical event markers. The window probabilities update before the detector confirms events. The mixed recording has a first confirmed event near 7 seconds of recording time. The cough-clusters recording shows an episode near 47 seconds of recording time after the confirmation delay.
@@ -66,7 +66,7 @@ The server loads and warms the original serialized model and detector settings o
 
 Confirmed event markers use the detector’s peak timestamp, which typically precedes confirmation by 1–1.5 seconds. The E4 detector confirms a cough episode on the second cough in a run when the gap between the preceding cough’s end and the next cough’s onset is at most two seconds. The chart marks the confirming cough since the streaming API supplies no episode boundary.
 
-On natural replay completion, the server pads a partial final frame to the 100 ms grid and advances the detector with 1.7 seconds of silence. This gives the underlying 1.2-second confirmation delay and 0.5-second update interval time to run. The added audio is used for inference only. The progress bar, timer, loudness trace and class bars end with the recorded audio. Padding can affect the model’s final rolling context. Stop ends an interrupted session using the latest confirmed results and does not request replay finalization.
+On natural replay completion, the server pads a partial final frame to the 100 ms grid and advances the detector with 1.7 seconds of silence. This gives the underlying 1.2-second confirmation delay and 0.5-second update interval time to run. The added audio is used for inference only. The progress bar, timer, loudness trace and class bars end with the recorded audio. Padding can affect the model’s final rolling context. Pausing suspends the Web Audio clock and keeps the socket and detector open. Reset or switching modes closes the session.
 
 The offline E4 path analyzes the whole recording. The streaming path uses an eight-second rolling context and confirms events incrementally. Both produced the same event labels, peak timestamps and counts on these three bundled files. That comparison applies to these samples. Other audio may yield different results between the two paths.
 
@@ -78,11 +78,12 @@ The offline E4 path analyzes the whole recording. The streaming path uses an eig
 | --- | --- |
 | `{"type":"start","mode":"live"}` or mode `replay` | `started` with a unique `session_id` |
 | Binary mono Float32 LE, exactly 1,600 samples for live and replay, with a short final frame allowed for replay | `update` with session ID, sequence, input time in seconds, level in dBFS, nullable window probabilities, confirmed events, and cumulative counts |
+| `{"type":"pause"}` or `{"type":"resume"}` for replay | `paused` or `resumed` with the same session ID and continuous audio sequence |
 | `{"type":"reset"}` | `reset` with a new session ID. The next sequence starts at 1. The dashboard’s Reset button closes the socket to clear queued audio as well. |
 | `{"type":"stop"}` | `stopped`, then a normal close |
 | `{"type":"finish"}` for replay | `completed` with recorded duration, separate padding duration, final events and counts, then a normal close |
 
-Control messages are capped at 256 characters and WebSocket messages at 6,400 bytes. Samples must be finite and in `[-1, 1]`. Invalid input or an inference failure yields a structured `error` where the socket permits it. Inactive sessions expire after 20 seconds. The browser requires an explicit restart after a disconnect.
+Control messages are capped at 256 characters and WebSocket messages at 6,400 bytes. Samples must be finite and in `[-1, 1]`. Invalid input or an inference failure yields a structured `error` where the socket permits it. Sessions time out after 20 seconds without input unless replay is paused. The browser requires a fresh session after a disconnect.
 
 ## Verification
 
@@ -118,7 +119,7 @@ Each sample is 60 seconds. Timings are for warmed detector inference over 600 co
 
 The original terminal command returned 5 coughs, 1 throat clear and 1 episode. The backend integration test also cuts the clusters recording at 23.73 seconds and verifies finalization confirms the pending event at 23.30 seconds while keeping the recorded duration at 23.73 seconds.
 
-On macOS, 24 Pytest tests, 10 Vitest tests, and five Playwright tests passed. Type checking, linting and the production build passed. Chrome 159 verified real 60-second replay, audible signal in the browser’s output graph, confirmed historical timestamps, microphone denial, simulated microphone cleanup, reconnect and reset. Idle and replay states fit at 1280 × 720, 1440 × 900 and 1920 × 1080. The Vite proxy also passed a separate Chrome replay check. Physical microphone, classroom projection, Windows and Edge still need manual verification.
+On macOS, 27 Pytest tests, 10 Vitest tests, and five Playwright tests passed. Type checking, linting and the production build passed. Chrome 159 verified real 60-second replay with pause and resume, audible signal in the browser’s output graph, confirmed historical timestamps, microphone denial, simulated microphone cleanup, reconnect and reset. Idle and replay states fit at 1280 × 720, 1440 × 900 and 1920 × 1080. The Vite proxy also passed a separate Chrome replay check. Physical microphone, classroom projection, Windows and Edge still need manual verification.
 
 ## Troubleshooting
 

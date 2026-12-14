@@ -118,6 +118,8 @@ async def serve(socket, state):
     error = state.protocol_error
     session_id = uuid4().hex
     detector = None
+    replay = False
+    paused = False
     sequence = 0
     loop = asyncio.get_running_loop()
     await socket.send_json({
@@ -125,12 +127,13 @@ async def serve(socket, state):
         "encoding": "f32le", "episode_gap_s": state.model.episode_gap,
     })
     while True:
-        frame = await asyncio.wait_for(socket.receive(), timeout=IDLE_TIMEOUT)
+        frame = await asyncio.wait_for(socket.receive(), timeout=None if paused else IDLE_TIMEOUT)
         if frame["type"] == "websocket.disconnect":
             return
         if frame.get("bytes") is not None:
             if detector is None:
                 raise error("Start a session before sending audio.")
+            # A replay may deliver the last queued worklet frame after pause.
             update = await loop.run_in_executor(state.pool, detector.push, frame["bytes"])
             sequence += 1
             await socket.send_json({"type": "update", "session_id": session_id, "sequence": sequence, **update})
@@ -149,9 +152,17 @@ async def serve(socket, state):
         if (control.get("type") == "start" and set(control) == {"type", "mode"}
                 and control["mode"] in ("live", "replay") and detector is None):
             detector = state.model.session(control["mode"])
+            replay = control["mode"] == "replay"
             await socket.send_json({"type": "started", "session_id": session_id})
+        elif control == {"type": "pause"} and replay and not paused:
+            paused = True
+            await socket.send_json({"type": "paused", "session_id": session_id})
+        elif control == {"type": "resume"} and paused:
+            paused = False
+            await socket.send_json({"type": "resumed", "session_id": session_id})
         elif control == {"type": "reset"} and detector is not None:
             detector.reset()
+            paused = False
             session_id = uuid4().hex
             sequence = 0
             await socket.send_json({"type": "reset", "session_id": session_id})

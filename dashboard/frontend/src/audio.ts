@@ -159,6 +159,17 @@ export class AudioInput {
     return this.mode === 'replay' ? Math.min(elapsed, this.duration) : elapsed
   }
 
+  async pause() {
+    this.running = false
+    await this.context.suspend()
+    return this.elapsed()
+  }
+
+  async resume() {
+    await this.context.resume()
+    this.running = !this.disposed
+  }
+
   close() {
     if (this.disposed) return
     this.disposed = true

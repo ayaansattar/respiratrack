@@ -3,6 +3,10 @@ import { AudioInput, audioError } from './audio'
 import { applyResult, newSession, type Mode, type Phase, type Recording, type Response } from './session'
 
 const BACKLOG = 8
+export const SESSION_PHASES = ['starting', 'active', 'pausing', 'paused', 'resuming', 'finishing', 'stopping'] as const
+type SessionPhase = typeof SESSION_PHASES[number]
+export const hasSession = (phase: Phase): phase is SessionPhase => SESSION_PHASES.some(value => value === phase)
+
 type Run = {
   abort: AbortController
   input?: AudioInput
@@ -12,7 +16,7 @@ type Run = {
   id?: string
   sent: number
   received: number
-  phase: 'starting' | 'active' | 'finishing' | 'stopping'
+  phase: SessionPhase
 }
 
 function dispose(run: Run | null) {
@@ -36,6 +40,7 @@ export function useMonitor() {
   const [session, setSession] = useState(newSession)
   const [error, setError] = useState('')
   const [duration, setDuration] = useState(0)
+  const [pausedAt, setPausedAt] = useState(0)
   const [episodeGap, setEpisodeGap] = useState<number>()
   const [settings, setSettings] = useState<AudioInput['settings']>()
 
@@ -46,7 +51,7 @@ export function useMonitor() {
       dispose(run)
     }
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) setPhase(previous => ['starting', 'active', 'finishing', 'stopping'].includes(previous) ? 'stopped' : previous)
+      if (event.persisted) setPhase(previous => hasSession(previous) ? 'stopped' : previous)
     }
     window.addEventListener('pagehide', cleanup)
     window.addEventListener('pageshow', restore)
@@ -72,6 +77,7 @@ export function useMonitor() {
     setSession(newSession())
     setError('')
     setDuration(0)
+    setPausedAt(0)
     setSettings(undefined)
     setPhase('idle')
   }
@@ -81,6 +87,13 @@ export function useMonitor() {
     run.wait = window.setTimeout(() => end(run, 'error', message), 10_000)
   }
 
+  function watchAudio(run: Run) {
+    window.clearTimeout(run.watchdog)
+    if (run.phase === 'active') {
+      run.watchdog = window.setTimeout(() => end(run, 'error', 'Audio input stopped. Check the device and start again.'), 3_000)
+    }
+  }
+
   async function start(mode: Mode, recording: Recording) {
     if (current.current) return
     const run: Run = { abort: new AbortController(), phase: 'starting', sent: 0, received: 0 }
@@ -88,6 +101,7 @@ export function useMonitor() {
     setSession(newSession())
     setError('')
     setDuration(0)
+    setPausedAt(0)
     setSettings(undefined)
     setPhase('starting')
     const fail = (message: string) => end(run, 'error', message)
@@ -133,7 +147,9 @@ export function useMonitor() {
           setPhase('active')
           try {
             input.start(message => {
-              if (current.current !== run || run.phase !== 'active') return
+              // A frame posted before the AudioContext suspended can arrive
+              // while pausing or paused. Keep it in the same inference stream.
+              if (current.current !== run || run.phase === 'stopping' || run.phase === 'finishing') return
               window.clearTimeout(run.watchdog)
               if (message.type === 'overload') {
                 overload()
@@ -148,7 +164,7 @@ export function useMonitor() {
                 }
                 run.sent++
                 socket.send(message.buffer)
-                run.watchdog = window.setTimeout(() => fail('Audio input stopped. Check the device and start again.'), 3_000)
+                watchAudio(run)
               } else {
                 run.phase = 'finishing'
                 setPhase('finishing')
@@ -160,7 +176,7 @@ export function useMonitor() {
                 }
               }
             }, fail)
-            run.watchdog = window.setTimeout(() => fail('Audio input did not start. Check the device and try again.'), 3_000)
+            watchAudio(run)
           } catch (cause) {
             fail(audioError(cause, mode))
           }
@@ -171,6 +187,15 @@ export function useMonitor() {
           } else if (response.type === 'completed' && run.phase === 'finishing') {
             setSession(previous => applyResult(previous, response))
             end(run, 'completed')
+          } else if (response.type === 'paused' && run.phase === 'pausing') {
+            window.clearTimeout(run.wait)
+            run.phase = 'paused'
+            setPhase('paused')
+          } else if (response.type === 'resumed' && run.phase === 'resuming') {
+            window.clearTimeout(run.wait)
+            run.phase = 'active'
+            setPhase('active')
+            watchAudio(run)
           } else if (response.type === 'stopped' && run.phase === 'stopping') {
             end(run, 'stopped')
           }
@@ -178,6 +203,39 @@ export function useMonitor() {
       }
     } catch (cause) {
       fail(audioError(cause, mode))
+    }
+  }
+
+  async function pauseReplay() {
+    const run = current.current
+    if (!run?.input || run.phase !== 'active') return
+    run.phase = 'pausing'
+    setPhase('pausing')
+    window.clearTimeout(run.watchdog)
+    waitForReply(run, 'Replay did not pause. Check the server and try again.')
+    try {
+      const position = await run.input.pause()
+      if (current.current !== run || run.phase !== 'pausing') return
+      setPausedAt(position)
+      if (run.socket?.readyState !== WebSocket.OPEN) throw new Error('Connection lost while pausing replay.')
+      run.socket.send(JSON.stringify({ type: 'pause' }))
+    } catch (cause) {
+      end(run, 'error', audioError(cause, 'replay'))
+    }
+  }
+
+  async function resumeReplay() {
+    const run = current.current
+    if (!run?.input || run.phase !== 'paused') return
+    run.phase = 'resuming'
+    setPhase('resuming')
+    waitForReply(run, 'Replay did not resume. Check the server and try again.')
+    try {
+      if (run.socket?.readyState !== WebSocket.OPEN) throw new Error('Connection lost while resuming replay.')
+      run.socket.send(JSON.stringify({ type: 'resume' }))
+      await run.input.resume()
+    } catch (cause) {
+      end(run, 'error', audioError(cause, 'replay'))
     }
   }
 
@@ -197,5 +255,5 @@ export function useMonitor() {
   }
 
   const readElapsed = useRef(() => current.current?.input?.elapsed() ?? 0).current
-  return { phase, session, error, duration, episodeGap, settings, readElapsed, start, stop, reset }
+  return { phase, session, error, duration, pausedAt, episodeGap, settings, readElapsed, start, stop, pauseReplay, resumeReplay, reset }
 }
