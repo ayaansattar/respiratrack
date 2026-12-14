@@ -14,7 +14,7 @@ Check your setup first (no microphone needed):
 pip install -r requirements.txt
 python demo/live.py --file samples/synthetic_cough_clusters.wav --fast
 ```
-You should see about 7 events and `final counts: {'cough': 6, 'throat_clear': 1, 'episodes': 1}`.
+You should see 6 events and `final counts: {'cough': 5, 'throat_clear': 1, 'episodes': 1}` (the file has 7 true coughs; one is called a throat clear and one is missed).
 
 ## The API
 ```python
