@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app import main
+from app.config import Settings
 from app.inference import HOP, Model, ProtocolError, SR
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -244,7 +245,9 @@ def test_unavailable_model_keeps_api_up(monkeypatch):
 
     monkeypatch.setattr(main, "load_model", fail)
     with TestClient(main.create_app(), base_url=ORIGIN) as client:
+        assert client.get("/api/health").status_code == 503
         assert client.get("/api/health").json() == {"model_ready": False}
+        assert client.get("/health").status_code == 503
         with client.websocket_connect(WS) as socket:
             assert socket.receive_json()["code"] == "model_unavailable"
 
@@ -260,3 +263,79 @@ def test_inference_failure_releases_session(client, monkeypatch):
         socket.send_bytes(SILENCE)
         assert socket.receive_json()["code"] == "inference_failed"
     assert client.app.state.sessions == 0
+
+
+PUBLIC = "https://respiratrack-example.onrender.com"
+PUBLIC_WS = "ws://respiratrack-example.onrender.com/ws"
+
+
+def test_static_routes_and_readiness(client, tmp_path):
+    (tmp_path / "index.html").write_text("<html>dashboard</html>")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "index-abc.js").write_text("export {}")
+    (tmp_path / "capture-worklet.js").write_text("export {}")
+    site = main.create_app(dist=tmp_path, samples=tmp_path / "samples")
+    with TestClient(site, base_url=ORIGIN) as http:
+        assert http.get("/health").json() == {"model_ready": True, "frontend_ready": True}
+        for route in ("/", "/replay", "/session/detail"):
+            response = http.get(route, headers={"accept": "text/html"})
+            assert response.text == "<html>dashboard</html>"
+            assert response.headers["cache-control"] == "no-cache"
+            assert "microphone=(self)" in response.headers["permissions-policy"]
+        assert http.head("/replay", headers={"accept": "text/html"}).status_code == 200
+        asset = http.get("/assets/index-abc.js")
+        assert "javascript" in asset.headers["content-type"]
+        assert "immutable" in asset.headers["cache-control"]
+        assert http.get("/capture-worklet.js").headers["cache-control"] == "no-cache"
+        for route in ("/api/unknown", "/ws", "/assets/missing", "/missing.js"):
+            assert http.get(route, headers={"accept": "text/html"}).status_code == 404
+        assert http.get("/replay", headers={"accept": "application/json"}).status_code == 404
+        assert http.get("/api/samples").json() == {"samples": []}
+        assert http.get("/api/samples/clusters").status_code == 404
+
+    empty = main.create_app(dist=tmp_path / "missing-build")
+    with TestClient(empty, base_url=ORIGIN) as http:
+        assert http.get("/health").status_code == 503
+        assert http.get("/api/health").status_code == 200
+    assert client.get("/api/samples").json() == {"samples": ["clusters", "mixed", "noisy"]}
+
+
+def test_render_origin_and_forwarded_headers(client, monkeypatch):
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", PUBLIC)
+    monkeypatch.setenv("RESPIRATRACK_PUBLIC_URL", "https://example.edu/")
+    settings = Settings.from_env()
+    assert settings.allowed_hosts == ["127.0.0.1", "localhost", "respiratrack-example.onrender.com", "example.edu"]
+    with TestClient(main.create_app(settings), base_url=PUBLIC) as http:
+        assert http.get("/api/health").status_code == 200
+        assert http.get("/api/health", headers={"host": "unknown.example"}).status_code == 400
+        # The network hop from the TLS proxy arrives as ws://.
+        with http.websocket_connect(PUBLIC_WS, headers={"origin": PUBLIC}) as socket:
+            start(socket)
+            socket.send_bytes(SILENCE)
+            assert socket.receive_json()["time_s"] == 0.1
+        for headers in ({}, {"origin": "http://respiratrack-example.onrender.com"},
+                        {"origin": "https://unknown.example", "x-forwarded-host": "unknown.example",
+                         "x-forwarded-proto": "https"}, {"origin": "https://example.edu"}):
+            with pytest.raises(WebSocketDisconnect), http.websocket_connect(PUBLIC_WS, headers=headers):
+                pass
+
+
+def test_paused_public_session_expires(client, monkeypatch):
+    monkeypatch.setattr(main, "PUBLIC_SESSION_TIMEOUT", 0.25)
+    with TestClient(main.create_app(Settings((PUBLIC,))), base_url=PUBLIC) as http:
+        with http.websocket_connect(PUBLIC_WS, headers={"origin": PUBLIC}) as socket:
+            start(socket, "replay")
+            socket.send_json({"type": "pause"})
+            assert socket.receive_json()["type"] == "paused"
+            assert socket.receive_json()["code"] == "session_limit"
+        assert http.app.state.sessions == 0
+
+
+def test_server_caps_audio_replay(client, monkeypatch):
+    monkeypatch.setattr(main, "MAX_REPLAY_SECONDS", 0.1)
+    with client.websocket_connect(WS) as socket:
+        start(socket, "replay")
+        socket.send_bytes(SILENCE)
+        assert socket.receive_json()["time_s"] == 0.1
+        socket.send_bytes(SILENCE)
+        assert socket.receive_json()["code"] == "session_limit"

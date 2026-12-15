@@ -1,6 +1,10 @@
 import { defineConfig } from '@playwright/test'
 
-const url = 'http://127.0.0.1:8000'
+const target = process.env.PLAYWRIGHT_TARGET_URL
+const url = target ?? 'http://127.0.0.1:8000'
+if (!['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
+  throw new Error('Run the integration suite on loopback. The tests use repository audio fixtures.')
+}
 export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.ts',
@@ -14,7 +18,7 @@ export default defineConfig({
     launchOptions: { args: ['--use-fake-device-for-media-stream'] },
     trace: 'retain-on-failure',
   },
-  webServer: {
+  webServer: target ? undefined : {
     command: 'python -B -m app',
     cwd: '../backend',
     url: `${url}/api/health`,

@@ -44,7 +44,7 @@ async function readRecording(recording: Recording, signal: AbortSignal) {
     return recording.arrayBuffer()
   }
   const response = await fetch(`/api/samples/${recording}`, { signal })
-  if (!response.ok) throw new Error('The recording could not be loaded. Check that the dashboard server is running.')
+  if (!response.ok) throw new Error('The sample could not be loaded. Try again or choose a WAV file.')
   return response.arrayBuffer()
 }
 
@@ -76,18 +76,21 @@ export class AudioInput {
   settings?: { deviceRate?: number; contextRate: number; channelCount?: number; processing: boolean }
 
   constructor(private readonly mode: Mode) {
-    if (!window.isSecureContext || !window.AudioContext) {
-      throw new Error('Open the dashboard on localhost in Chrome or Edge to use browser audio.')
+    if (!window.isSecureContext) {
+      throw new Error('Open the HTTPS dashboard to use browser audio.')
+    }
+    if (!window.AudioContext || !window.AudioWorkletNode) {
+      throw new Error('This browser does not support audio capture. Use a current version of Chrome, Edge, or Safari.')
     }
     this.context = mode === 'live' ? new AudioContext() : new AudioContext({ sampleRate: 16_000 })
   }
 
-  async prepare(recording: Recording, signal: AbortSignal, onDeviceError: (message: string) => void) {
+  async prepare(recording: Recording | null, signal: AbortSignal, onDeviceError: (message: string) => void) {
     // Resume while the click still grants playback permission.
     const resume = this.context.resume()
     const prepareSource = async () => {
       if (this.mode === 'live') {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access requires a supported browser and a localhost URL.')
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access is unavailable in this browser.')
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         })
@@ -109,6 +112,7 @@ export class AudioInput {
         }
         this.source = this.context.createMediaStreamSource(stream)
       } else {
+        if (!recording) throw new Error('Choose a WAV file before playing a recording.')
         const bytes = await readRecording(recording, signal)
         signal.throwIfAborted()
         validateWav(bytes)

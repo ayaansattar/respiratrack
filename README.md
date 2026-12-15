@@ -11,7 +11,7 @@ pip install -r requirements.txt
 python demo/live.py --file samples/synthetic_cough_clusters.wav --fast   # streaming detector on a sample
 python src/detect_file.py results samples/synthetic_mixed_speech.wav     # offline: events, timeline PNG, scores
 ```
-**Building the live dashboard? Read [DASHBOARD.md](DASHBOARD.md).**
+**Using the browser dashboard?** See the [dashboard guide](dashboard/README.md) for local setup, or the [Render deployment guide](dashboard/DEPLOYMENT.md) for the one-service HTTPS deployment. [DASHBOARD.md](DASHBOARD.md) describes the original detector integration.
 
 ## Layout
 | Path | Contents |
@@ -20,6 +20,7 @@ python src/detect_file.py results samples/synthetic_mixed_speech.wav     # offli
 | `out/` | Final model `clip_model.joblib` + frozen `detector_config.json` + result tables |
 | `out_a4only/` | Comparison model trained without FluSense |
 | `demo/live.py` | Live microphone / replay runner (terminal) |
+| `dashboard/` | Browser microphone monitoring, WAV replay, and the FastAPI inference service |
 | `samples/` | 60 s test audio with true event times |
 | `figs/`, `slides/` | Figures and the presentation draft (`slides/build_deck.js` regenerates it) |
 | `RespiraTrack.ipynb` | Notebook walking through the whole project |

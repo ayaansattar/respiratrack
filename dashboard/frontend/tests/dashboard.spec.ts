@@ -1,4 +1,21 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+
+const fixture = (filename: string) => fileURLToPath(new URL(`../../../samples/${filename}`, import.meta.url))
+const withoutSamples = process.env.PLAYWRIGHT_WITHOUT_SAMPLES === '1'
+
+async function selectClusters(page: Page) {
+  const recording = page.getByRole('combobox', { name: 'Replay recording' })
+  if (withoutSamples) {
+    await expect(recording).toHaveText('Choose a WAV file')
+    await expect(page.getByRole('button', { name: 'Play recording' })).toBeDisabled()
+    await page.getByLabel('Choose a local WAV file').setInputFiles(fixture('synthetic_cough_clusters.wav'))
+  } else {
+    await recording.selectOption('mixed')
+    await expect(recording).toHaveValue('mixed')
+    await recording.selectOption('clusters')
+  }
+}
 
 const counters = (page: Page) => ['Coughs', 'Throat clears', 'Cough episodes'].map(
   label => page.locator(`output[aria-label="${label}"]`),
@@ -26,7 +43,7 @@ test('desktop layout fits the presentation viewports', async ({ page }, testInfo
   }
 })
 
-test('real bundled replay plays audio, shows confirmed historical events, completes and resets', async ({ page }, testInfo) => {
+test('real replay plays audio, shows confirmed historical events, completes and resets', async ({ page }, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -47,9 +64,7 @@ test('real bundled replay plays audio, shows confirmed historical events, comple
   await page.getByRole('button', { name: 'Audio replay' }).click()
   await expect(page.getByRole('button', { name: 'Audio replay' })).toHaveAttribute('aria-pressed', 'true')
   const recording = page.getByRole('combobox', { name: 'Replay recording' })
-  await recording.selectOption('mixed')
-  await expect(recording).toHaveValue('mixed')
-  await recording.selectOption('clusters')
+  await selectClusters(page)
   await page.getByRole('button', { name: 'Play recording' }).click()
   await expect(page.getByText('Playing recording')).toBeVisible()
   await expect(recording).toBeDisabled()
@@ -109,6 +124,7 @@ test('can pause and resume replay, switch modes and handle microphone permission
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'Audio replay' }).click()
+  if (withoutSamples) await selectClusters(page)
   await page.getByRole('button', { name: 'Play recording' }).click()
   await expect(page.getByTestId('probability-cough')).toHaveText(/^\d+%$/)
   await page.getByRole('button', { name: 'Stop replay' }).click()
@@ -147,7 +163,7 @@ test('simulated microphone is released after connection loss and a fresh session
   await expect(page.getByTestId('probability-background')).toHaveText(/^\d+%$/)
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testTrack')?.readyState)).toBe('live')
   await client!.close({ code: 1011, reason: 'Simulated connection loss' })
-  await expect(page.getByRole('alert')).toContainText('Connection to the dashboard server was lost')
+  await expect(page.getByRole('alert')).toContainText('Connection to the inference server was lost')
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'testTrack')?.readyState)).toBe('ended')
   await page.getByRole('button', { name: 'Start monitoring' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Monitoring' })).toBeVisible()
@@ -166,7 +182,7 @@ test('local WAV selection validates input and supports replay', async ({ page, b
   await fileInput.setInputFiles({ name: 'bad.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid') })
   await page.getByRole('button', { name: 'Play recording' }).click()
   await expect(page.getByRole('alert')).toContainText('Choose a valid PCM WAV file')
-  await fileInput.setInputFiles('../../samples/synthetic_mixed_speech.wav')
+  await fileInput.setInputFiles(fixture('synthetic_mixed_speech.wav'))
   await page.getByRole('button', { name: 'Play recording' }).click()
   await expect(page.getByText('Playing recording')).toBeVisible()
   await expect(page.getByTestId('probability-background')).toHaveText(/^\d+%$/)
