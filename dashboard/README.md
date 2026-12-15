@@ -3,6 +3,7 @@
 RespiraTrack is a CS328 research demonstration for live acoustic monitoring. The dashboard shows confirmed coughs, throat clears and cough episodes, a 15-second loudness trace, and the latest classifier probabilities. Replay plays a bundled or local WAV through the speakers while running the same streaming detector.
 
 See the [ready dashboard](screenshots/ready.webp) and [active replay](screenshots/replay.webp).
+For the Docker image and public HTTPS setup, see the [Railway deployment guide](DEPLOYMENT.md), which also covers the Render fallback.
 
 The model can miss or misclassify sounds, especially throat clears. Microphone acoustics, distance, room noise and device processing can change the results. The application provides no clinical diagnosis.
 
@@ -33,13 +34,13 @@ Set-Location dashboard/backend
 ..\.venv\Scripts\python.exe -B -m app
 ```
 
-Open [the dashboard](http://127.0.0.1:8000) in Chrome or Edge. After setup, run the last two commands for your platform to start the server from the repository root. Press Ctrl+C in the server terminal to stop it.
+Open [the dashboard](http://127.0.0.1:8000) in Chrome or Edge. After setup, run the last two commands for your platform to start the server from the repository root. On macOS, activate the virtual environment first. Press Ctrl+C in the server terminal to stop it.
 
 For frontend development, keep FastAPI running and run `npm --prefix dashboard/frontend run dev` from the repository root in a second terminal. Open [the Vite development server](http://127.0.0.1:5173). Vite proxies `/api` and `/ws` to FastAPI using the page’s origin.
 
 ## Use the dashboard
 
-- **Live microphone.** Click **Start monitoring** and select **Allow** when the browser asks for microphone access. The status changes to **Monitoring** when capture begins. **Stop monitoring** releases the microphone immediately and keeps confirmed results on screen. Starting again opens a fresh session.
+- **Live microphone.** Click **Start monitoring** and select **Allow** when the browser asks for microphone access. The status changes to **Monitoring** when the server processes the first audio frame. **Stop monitoring** releases the microphone immediately and keeps confirmed results on screen. Starting again opens a fresh session.
 - **Replay.** Switch to **Audio replay**, select **Cough clusters**, **Mixed speech** or **Noisy recording**, then click **Play recording**. **Open WAV** also accepts mono or stereo 16-bit or 24-bit PCM WAVs up to 32 MiB and five minutes. **Stop replay** pauses playback. **Resume replay** continues from that position with the same counts and detector state. At the end, **Confirming events** means the server is checking the last portion of the recording.
 - **Reset.** Reset ends any active capture or playback and clears the counters, elapsed time, chart, probabilities, and event log. Switching modes or selecting a different recording also clears the session.
 
@@ -58,7 +59,7 @@ The worklet reads the AudioContext’s actual sample rate. Microphone input uses
 
 Live mode requests a mono input with automatic gain control, noise suppression and echo cancellation disabled. Browsers and audio drivers may still apply processing. The toolbar shows the AudioContext rate and indicates if the track reports enabled processing. Its tooltip shows the microphone’s reported rate and channel count when available.
 
-FastAPI binds to IPv4 loopback and validates the browser’s WebSocket origin. It serves only explicitly listed bundled recordings and the built dashboard. Local WAV files are validated and decoded in the browser. The dashboard sends audio only to the local inference process, holds audio in bounded memory buffers, and writes no recordings or derived session data to disk. No external APIs, fonts or telemetry are used.
+FastAPI binds to IPv4 loopback for local development. In Docker it listens on all container interfaces and uses the host's configured port. It validates the browser’s WebSocket origin in both modes. Local WAV files are validated and decoded in the browser, then their mono audio is streamed to the same-origin inference process. Hosted deployments carry this stream over WSS. The service holds audio in bounded memory buffers and stores no recordings or derived session data. The public image excludes repository recordings. No external APIs, fonts or telemetry are used.
 
 The server loads and warms the original serialized model and detector settings once per process. The artifact requires scikit-learn 1.9.1. Each session gets independent streaming state and one ordered inference operation at a time in a two-thread executor. The adapter retains only the detector’s most recent confirmed event internally because the streaming detector uses that entry to suppress duplicates. Detector counts and cough run state remain authoritative. The frontend holds a rolling chart history and at most 64 event rows. If inference falls more than eight frames behind, the browser ends the session and reports the overload.
 
@@ -83,7 +84,7 @@ The offline E4 path analyzes the whole recording. The streaming path uses an eig
 | `{"type":"stop"}` | `stopped`, then a normal close |
 | `{"type":"finish"}` for replay | `completed` with recorded duration, separate padding duration, final events and counts, then a normal close |
 
-Control messages are capped at 256 characters and WebSocket messages at 6,400 bytes. Samples must be finite and in `[-1, 1]`. Invalid input or an inference failure yields a structured `error` where the socket permits it. Sessions time out after 20 seconds without input unless replay is paused. The browser requires a fresh session after a disconnect.
+Control messages are capped at 256 characters and WebSocket messages at 6,400 bytes. Samples must be finite and in `[-1, 1]`. Invalid input or an inference failure yields a structured `error` where the socket permits it. Sessions time out after 20 seconds without input unless replay is paused. Hosted connections also have a 15-minute limit, including pauses, and stream at real-time pace with a short burst allowance. The browser requires a fresh session after a disconnect.
 
 ## Verification
 
@@ -119,7 +120,7 @@ Each sample is 60 seconds. Timings are for warmed detector inference over 600 co
 
 The original terminal command returned 5 coughs, 1 throat clear and 1 episode. The backend integration test also cuts the clusters recording at 23.73 seconds and verifies finalization confirms the pending event at 23.30 seconds while keeping the recorded duration at 23.73 seconds.
 
-On macOS, 27 Pytest tests, 10 Vitest tests, and five Playwright tests passed. Type checking, linting and the production build passed. Chrome 159 verified real 60-second replay with pause and resume, audible signal in the browser’s output graph, confirmed historical timestamps, microphone denial, simulated microphone cleanup, reconnect and reset. Idle and replay states fit at 1280 × 720, 1440 × 900 and 1920 × 1080. The Vite proxy also passed a separate Chrome replay check. Physical microphone, classroom projection, Windows and Edge still need manual verification.
+On macOS, 35 Pytest tests and 11 Vitest tests passed. Type checking, linting and the production build passed. Chrome verified real 60-second replay with pause and resume, audible signal in the browser’s output graph, confirmed historical timestamps, microphone denial, simulated microphone cleanup, reconnect and reset. Idle and replay states fit at 1280 × 720, 1440 × 900 and 1920 × 1080. See the [deployment verification](DEPLOYMENT.md#railway-compatibility-checks) for the HTTPS container results. Physical microphone, classroom projection, Windows and Edge still need manual verification.
 
 ## Troubleshooting
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { applyResult, formatTime, newSession, percent, type Update } from '../src/session'
+import { applyResult, formatTime, inferenceSocketUrl, newSession, percent, type Update } from '../src/session'
+
+it('uses the current origin and upgrades HTTPS to WSS', () => {
+  expect(inferenceSocketUrl('https://demo.onrender.com/replay').href).toBe('wss://demo.onrender.com/ws')
+  expect(inferenceSocketUrl('http://127.0.0.1:8170/session').href).toBe('ws://127.0.0.1:8170/ws')
+})
 
 const base = {
   type: 'update',

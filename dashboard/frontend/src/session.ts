@@ -84,3 +84,9 @@ export const SAMPLES = [
 ] as const
 
 export type Recording = typeof SAMPLES[number]['id'] | File
+
+export function inferenceSocketUrl(pageUrl: string) {
+  const url = new URL('/ws', pageUrl)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  return url
+}

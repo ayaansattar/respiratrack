@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioInput, audioError } from './audio'
-import { applyResult, newSession, type Mode, type Phase, type Recording, type Response } from './session'
+import { applyResult, inferenceSocketUrl, newSession, type Mode, type Phase, type Recording, type Response } from './session'
 
 const BACKLOG = 8
 export const SESSION_PHASES = ['starting', 'active', 'pausing', 'paused', 'resuming', 'finishing', 'stopping'] as const
@@ -82,9 +82,9 @@ export function useMonitor() {
     setPhase('idle')
   }
 
-  function waitForReply(run: Run, message: string) {
+  function waitForReply(run: Run, message: string, timeout = 10_000) {
     window.clearTimeout(run.wait)
-    run.wait = window.setTimeout(() => end(run, 'error', message), 10_000)
+    run.wait = window.setTimeout(() => end(run, 'error', message), timeout)
   }
 
   function watchAudio(run: Run) {
@@ -94,7 +94,7 @@ export function useMonitor() {
     }
   }
 
-  async function start(mode: Mode, recording: Recording) {
+  async function start(mode: Mode, recording: Recording | null) {
     if (current.current) return
     const run: Run = { abort: new AbortController(), phase: 'starting', sent: 0, received: 0 }
     current.current = run
@@ -105,7 +105,7 @@ export function useMonitor() {
     setSettings(undefined)
     setPhase('starting')
     const fail = (message: string) => end(run, 'error', message)
-    const overload = () => fail('Audio is arriving faster than inference can keep up. Close other busy apps and start again.')
+    const overload = () => fail('The connection or inference server is too slow to keep up. Start a new session to retry.')
     try {
       const input = new AudioInput(mode)
       run.input = input
@@ -114,12 +114,13 @@ export function useMonitor() {
       setDuration(input.duration)
       setSettings(input.settings)
 
-      const url = new URL('/ws', window.location.href)
-      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-      const socket = new WebSocket(url)
+      const socket = new WebSocket(inferenceSocketUrl(window.location.href))
       run.socket = socket
-      waitForReply(run, 'The dashboard server did not respond. Check that it is running, then start again.')
-      socket.onclose = () => fail('Connection to the dashboard server was lost. Check the server and start a new session.')
+      const unavailable = 'The inference server may be waking up. Wait a moment and try again.'
+      waitForReply(run, unavailable, 75_000)
+      socket.onclose = () => fail(run.id
+        ? 'Connection to the inference server was lost. Start a new session to reconnect.'
+        : unavailable)
       socket.onmessage = ({ data }) => {
         if (current.current !== run) return
         let response: Response
@@ -138,13 +139,13 @@ export function useMonitor() {
             return
           }
           setEpisodeGap(response.episode_gap_s)
+          waitForReply(run, 'The inference session could not start. Try again shortly.')
           socket.send(JSON.stringify({ type: 'start', mode }))
         } else if (response.type === 'started' && run.phase === 'starting') {
           window.clearTimeout(run.wait)
           run.id = response.session_id
           setSession({ ...newSession(), id: run.id })
           run.phase = 'active'
-          setPhase('active')
           try {
             input.start(message => {
               // A frame posted before the AudioContext suspended can arrive
@@ -183,6 +184,7 @@ export function useMonitor() {
         } else if ('session_id' in response && response.session_id === run.id) {
           if (response.type === 'update') {
             run.received = Math.max(run.received, response.sequence)
+            if (run.phase === 'active' && response.sequence === 1) setPhase('active')
             setSession(previous => applyResult(previous, response))
           } else if (response.type === 'completed' && run.phase === 'finishing') {
             setSession(previous => applyResult(previous, response))

@@ -9,7 +9,7 @@ import { hasSession, useMonitor } from './useMonitor'
 
 const STATUS: Record<Phase, string> = {
   idle: 'Ready',
-  starting: 'Connecting',
+  starting: 'Starting session',
   active: 'Monitoring',
   pausing: 'Pausing replay',
   paused: 'Replay paused',
@@ -60,14 +60,34 @@ function Metric({ label, value, detail, icon, variant }: {
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('live')
-  const [selected, setSelected] = useState<Recording>('clusters')
+  const [preferred, setPreferred] = useState<Recording | null>(null)
+  const [available, setAvailable] = useState<string[] | null>(null)
   const monitor = useMonitor()
   const { session, phase, duration, pausedAt, settings } = monitor
   const active = hasSession(phase)
   const canResume = phase === 'paused' || phase === 'resuming'
   const isLive = mode === 'live'
+  const sampleOptions = SAMPLES.filter(sample => available?.includes(sample.id))
+  const selected = preferred && (typeof preferred !== 'string' || available?.includes(preferred))
+    ? preferred : (sampleOptions[0]?.id ?? null)
   const clockTime = canResume || phase === 'pausing' ? Math.max(session.time, pausedAt) : session.time
   const shownStatus = !isLive && phase === 'active' ? 'Playing recording' : STATUS[phase]
+
+  useEffect(() => {
+    if (mode !== 'replay') return
+    const abort = new AbortController()
+    async function discoverSamples() {
+      try {
+        const response = await fetch('/api/samples', { signal: abort.signal, cache: 'no-store' })
+        const catalog = response.ok ? (await response.json()).samples : []
+        if (!abort.signal.aborted) setAvailable(Array.isArray(catalog) ? catalog : [])
+      } catch {
+        if (!abort.signal.aborted) setAvailable([])
+      }
+    }
+    void discoverSamples()
+    return () => abort.abort()
+  }, [mode])
 
   function selectMode(next: Mode) {
     if (next === mode) return
@@ -77,7 +97,7 @@ export default function App() {
 
   function selectRecording(next: Recording) {
     monitor.reset()
-    setSelected(next)
+    setPreferred(next)
   }
 
   return (
@@ -110,17 +130,18 @@ export default function App() {
           <div className="source-summary">
             {isLive ? (
               <span title={settings ? `Microphone: ${settings.deviceRate ? settings.deviceRate / 1000 + ' kHz' : 'rate unavailable'} · ${settings.channelCount ?? '?'} channels` : undefined}>
-                {settings ? `${settings.contextRate / 1000} kHz capture · ${settings.processing ? 'device processing enabled' : '16 kHz inference'}` : 'Uses your system microphone'}
+                {settings ? `${settings.contextRate / 1000} kHz capture · ${settings.processing ? 'device processing enabled' : '16 kHz inference'}` : 'Streams your microphone audio for analysis'}
               </span>
             ) : (
               <>
-                <select aria-label="Replay recording" disabled={active} value={typeof selected === 'string' ? selected : 'local'}
+                <select aria-label="Replay recording" disabled={active || !sampleOptions.length} value={typeof selected === 'string' ? selected : selected ? 'local' : ''}
                   onChange={event => {
-                    const sample = SAMPLES.find(item => item.id === event.target.value)
+                    const sample = sampleOptions.find(item => item.id === event.target.value)
                     if (sample) selectRecording(sample.id)
                   }}>
-                  {SAMPLES.map(sample => <option value={sample.id} key={sample.id}>{sample.name}</option>)}
-                  {typeof selected !== 'string' && <option value="local">{selected.name}</option>}
+                  {!selected && <option value="">{available === null ? 'Loading samples…' : 'Choose a WAV file'}</option>}
+                  {sampleOptions.map(sample => <option value={sample.id} key={sample.id}>{sample.name}</option>)}
+                  {selected && typeof selected !== 'string' && <option value="local">{selected.name}</option>}
                 </select>
                 <label className={`load-file ${active ? 'disabled' : ''}`}>
                   <input className="sr-only" type="file" accept=".wav,audio/wav" disabled={active} aria-label="Choose a local WAV file"
@@ -146,7 +167,7 @@ export default function App() {
                 <Square size={15} fill="currentColor" /> Stop {isLive ? 'monitoring' : 'replay'}
               </button>
             ) : (
-              <button className="button start-button" type="button" disabled={phase === 'resuming'}
+              <button className="button start-button" type="button" disabled={phase === 'resuming' || (!isLive && !selected)}
                 onClick={canResume ? monitor.resumeReplay : () => void monitor.start(mode, selected)}>
                 <Play size={15} fill="currentColor" />{canResume ? 'Resume replay' : isLive ? 'Start monitoring' : 'Play recording'}
               </button>
@@ -217,7 +238,7 @@ export default function App() {
 
         <footer className="dashboard-footer">
           <span><Info size={15} /> Event confirmation typically takes 1–1.5 s.</span>
-          <span>CS328 research prototype · Local audio processing</span>
+          <span>CS328 research prototype · Audio processed in memory</span>
         </footer>
       </main>
     </>
