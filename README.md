@@ -11,7 +11,7 @@ pip install -r requirements.txt
 python demo/live.py --file samples/synthetic_cough_clusters.wav --fast   # streaming detector on a sample
 python src/detect_file.py results samples/synthetic_mixed_speech.wav     # offline: events, timeline PNG, scores
 ```
-**Using the browser dashboard?** See the [dashboard guide](dashboard/README.md) for local setup, or the [Render deployment guide](dashboard/DEPLOYMENT.md) for the one-service HTTPS deployment. [DASHBOARD.md](DASHBOARD.md) describes the original detector integration.
+**Using the browser dashboard?** See the [dashboard guide](dashboard/README.md) for local setup or the [Railway deployment guide](dashboard/DEPLOYMENT.md) for one-service HTTPS hosting and the Render fallback. [DASHBOARD.md](DASHBOARD.md) describes the original detector integration.
 
 ## Layout
 | Path | Contents |

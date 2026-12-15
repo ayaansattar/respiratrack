@@ -320,6 +320,51 @@ def test_render_origin_and_forwarded_headers(client, monkeypatch):
                 pass
 
 
+@pytest.mark.parametrize("public_domain", [None, "respiratrack-test.up.railway.app"])
+def test_railway_health_probe_is_ready_without_origin(client, monkeypatch, tmp_path, public_domain):
+    monkeypatch.setenv("RAILWAY_SERVICE_ID", "test-service")
+    if public_domain:
+        monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", public_domain)
+    else:
+        monkeypatch.delenv("RAILWAY_PUBLIC_DOMAIN", raising=False)
+    (tmp_path / "index.html").write_text("<html>dashboard</html>")
+    probe_url = "http://healthcheck.railway.app:13711"
+    with TestClient(main.create_app(dist=tmp_path), base_url=probe_url) as http:
+        response = http.get("/health")
+        assert response.status_code == 200
+        assert response.json() == {"model_ready": True, "frontend_ready": True}
+        for path in ("/", "/api/health", "/api/samples"):
+            assert http.get(path).status_code == 400
+        with pytest.raises(WebSocketDisconnect), http.websocket_connect("ws://healthcheck.railway.app:13711/ws"):
+            pass
+    with TestClient(main.create_app(dist=tmp_path / "missing-build"), base_url=probe_url) as http:
+        assert http.get("/health").status_code == 503
+
+
+def test_railway_accepts_only_same_public_origin_through_proxy(client, monkeypatch):
+    host = "respiratrack-test.up.railway.app"
+    origin = f"https://{host}"
+    ws = f"ws://{host}/ws"
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", host)
+    with TestClient(main.create_app(), base_url=f"http://{host}") as http:
+        assert http.get("/api/health").status_code == 200
+        with http.websocket_connect(ws, headers={"origin": origin}) as socket:
+            start(socket)
+            socket.send_bytes(SILENCE)
+            assert socket.receive_json()["time_s"] == 0.1
+        denied = ({}, {"origin": f"http://{host}"},
+                  {"origin": "https://other.up.railway.app", "x-forwarded-host": "other.up.railway.app",
+                   "x-forwarded-proto": "https"})
+        for headers in denied:
+            with pytest.raises(WebSocketDisconnect), http.websocket_connect(ws, headers=headers):
+                pass
+        assert http.get("/health", headers={"host": "other.up.railway.app"}).status_code == 400
+
+
+def test_railway_health_hostname_is_not_trusted_on_localhost(client):
+    assert client.get("/health", headers={"host": "healthcheck.railway.app"}).status_code == 400
+
+
 def test_paused_public_session_expires(client, monkeypatch):
     monkeypatch.setattr(main, "PUBLIC_SESSION_TIMEOUT", 0.25)
     with TestClient(main.create_app(Settings((PUBLIC,))), base_url=PUBLIC) as http:

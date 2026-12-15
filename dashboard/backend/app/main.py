@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StaticError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from .config import Settings
+from .config import RAILWAY_HEALTH_HOST, Settings
 
 ROOT = Path(__file__).resolve().parents[3]
 DIST = ROOT / "dashboard" / "frontend" / "dist"
@@ -63,6 +63,9 @@ def create_app(settings=None, dist=DIST, samples=ROOT / "samples"):
 
     @app.middleware("http")
     async def browser_headers(request, call_next):
+        host = request.headers.get("host", "").partition(":")[0]
+        if host == RAILWAY_HEALTH_HOST and (request.method != "GET" or request.scope["path"] != "/health"):
+            return PlainTextResponse("Invalid host header", status_code=400)
         response = await call_next(request)
         response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=()"
         response.headers["X-Content-Type-Options"] = "nosniff"

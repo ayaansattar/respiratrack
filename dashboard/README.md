@@ -3,7 +3,7 @@
 RespiraTrack is a CS328 research demonstration for live acoustic monitoring. The dashboard shows confirmed coughs, throat clears and cough episodes, a 15-second loudness trace, and the latest classifier probabilities. Replay plays a bundled or local WAV through the speakers while running the same streaming detector.
 
 See the [ready dashboard](screenshots/ready.webp) and [active replay](screenshots/replay.webp).
-For the Docker image and public HTTPS setup, see the [Render deployment guide](DEPLOYMENT.md).
+For the Docker image and public HTTPS setup, see the [Railway deployment guide](DEPLOYMENT.md), which also covers the Render fallback.
 
 The model can miss or misclassify sounds, especially throat clears. Microphone acoustics, distance, room noise and device processing can change the results. The application provides no clinical diagnosis.
 
@@ -59,7 +59,7 @@ The worklet reads the AudioContext’s actual sample rate. Microphone input uses
 
 Live mode requests a mono input with automatic gain control, noise suppression and echo cancellation disabled. Browsers and audio drivers may still apply processing. The toolbar shows the AudioContext rate and indicates if the track reports enabled processing. Its tooltip shows the microphone’s reported rate and channel count when available.
 
-FastAPI binds to IPv4 loopback for local development. In Docker it listens on all container interfaces and uses the host's configured port. It validates the browser’s WebSocket origin in both modes. Local WAV files are validated and decoded in the browser, then their mono audio is streamed to the same-origin inference process. On Render this sends audio to the hosted server over WSS. The service holds audio in bounded memory buffers and stores no recordings or derived session data. The public image excludes repository recordings. No external APIs, fonts or telemetry are used.
+FastAPI binds to IPv4 loopback for local development. In Docker it listens on all container interfaces and uses the host's configured port. It validates the browser’s WebSocket origin in both modes. Local WAV files are validated and decoded in the browser, then their mono audio is streamed to the same-origin inference process. Hosted deployments carry this stream over WSS. The service holds audio in bounded memory buffers and stores no recordings or derived session data. The public image excludes repository recordings. No external APIs, fonts or telemetry are used.
 
 The server loads and warms the original serialized model and detector settings once per process. The artifact requires scikit-learn 1.9.1. Each session gets independent streaming state and one ordered inference operation at a time in a two-thread executor. The adapter retains only the detector’s most recent confirmed event internally because the streaming detector uses that entry to suppress duplicates. Detector counts and cough run state remain authoritative. The frontend holds a rolling chart history and at most 64 event rows. If inference falls more than eight frames behind, the browser ends the session and reports the overload.
 
@@ -120,7 +120,7 @@ Each sample is 60 seconds. Timings are for warmed detector inference over 600 co
 
 The original terminal command returned 5 coughs, 1 throat clear and 1 episode. The backend integration test also cuts the clusters recording at 23.73 seconds and verifies finalization confirms the pending event at 23.30 seconds while keeping the recorded duration at 23.73 seconds.
 
-On macOS, 31 Pytest tests, 11 Vitest tests, and five local Playwright tests passed. Type checking, linting and the production build passed. Chrome verified real 60-second replay with pause and resume, audible signal in the browser’s output graph, confirmed historical timestamps, microphone denial, simulated microphone cleanup, reconnect and reset. Idle and replay states fit at 1280 × 720, 1440 × 900 and 1920 × 1080. See the [deployment verification](DEPLOYMENT.md#measured-on-local-docker-desktop) for the HTTPS container results. Physical microphone, classroom projection, Windows and Edge still need manual verification.
+On macOS, 35 Pytest tests and 11 Vitest tests passed. Type checking, linting and the production build passed. Chrome verified real 60-second replay with pause and resume, audible signal in the browser’s output graph, confirmed historical timestamps, microphone denial, simulated microphone cleanup, reconnect and reset. Idle and replay states fit at 1280 × 720, 1440 × 900 and 1920 × 1080. See the [deployment verification](DEPLOYMENT.md#railway-compatibility-checks) for the HTTPS container results. Physical microphone, classroom projection, Windows and Edge still need manual verification.
 
 ## Troubleshooting
 

@@ -1,0 +1,5 @@
+*
+!.gitignore
+!railway.ts
+!package.json
+!package-lock.json
